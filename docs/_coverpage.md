@@ -4,11 +4,11 @@
 
 # Truss
 
-> The load-bearing framework for .NET
+> The load-bearing base for DDD and CQRS in .NET
 
-- Modular building blocks for **DDD**, **CQRS** and **Clean Architecture**
+- Building blocks for **DDD**, **CQRS** and **Clean Architecture**, nothing else
 - Commands that validate themselves, a unit of work that commits itself
-- Explicit behavior, minimal dependencies per layer, no runtime magic
+- Three small packages, explicit behavior, no runtime magic
 
 [GitHub](https://github.com/Joaoaalves/Truss)
 [Get Started](#introduction)

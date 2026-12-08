@@ -112,11 +112,9 @@ public sealed class FoodName : ValueObject
 
 An aggregate whose `Name` is a `FoodName` cannot hold an invalid name; the rule has one home, and the state that would break it is unrepresentable. Value objects have no identity and raise no events, and the boundary stays primitive: commands carry strings and numbers, handlers convert through `Create`, and validators keep checking shape for the 400 while the value object guards the invariant for the 422.
 
-The [CLI generates this shape](cli.md#truss-generate): `truss g agg Food -c Nutrition --vo Name:string --vo Calories:int` builds each value object in its own folder with its rules and tests, and `truss g vo Money -c Shared -f Amount:decimal -f Currency:string` builds shared, multi-field ones.
-
 ### Mapping value objects with EF Core
 
-A single-value wrapper maps as a conversion, which is exactly what the generator writes into the aggregate's configuration:
+A single-value wrapper maps as a conversion in the aggregate's configuration:
 
 ```csharp
 builder.Property(food => food.Name)

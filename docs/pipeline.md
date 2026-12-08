@@ -64,8 +64,6 @@ public class RequestValidationException : Exception
 
 Each `ValidationError` carries the property name and the message, ready to be mapped to an API error response.
 
-> The upcoming ASP.NET Core module will map `RequestValidationException` to an RFC 7807 `ProblemDetails` response automatically. See the [Roadmap](roadmap.md).
-
 ---
 
 ## Unit of Work Behavior
@@ -106,6 +104,54 @@ Open generic registrations with type constraints are supported. The container sk
 
 ---
 
-## What AddTruss registers for you
+## Error Responses
 
-Besides the dispatcher, the validation behavior and your handlers, `AddTruss` registers `TimeProvider.System` when the host has not registered one. Handlers that reason about time take `TimeProvider` and stay testable, and the [test host](testing.md) can replace it with a fake before the pipeline is built.
+The pipeline raises two kinds of expected failure: `RequestValidationException` when the input has the wrong shape, and `BusinessRuleValidationException` when the domain refuses the operation. Truss stays out of the web layer, so the host decides how they look on the wire. In ASP.NET Core, one exception handler maps both to RFC 7807 responses, 400 and 422:
+
+```csharp
+public sealed class TrussExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        ProblemDetails? problem = exception switch
+        {
+            RequestValidationException validation => new HttpValidationProblemDetails(
+                validation.Errors
+                    .GroupBy(error => error.PropertyName)
+                    .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray()))
+            {
+                Status = StatusCodes.Status400BadRequest
+            },
+            BusinessRuleValidationException broken => new ProblemDetails
+            {
+                Status = StatusCodes.Status422UnprocessableEntity,
+                Title = "A business rule was violated.",
+                Detail = broken.Message,
+                Extensions = { ["code"] = broken.BrokenRule.Code }
+            },
+            _ => null
+        };
+
+        if (problem is null)
+            return false;
+
+        httpContext.Response.StatusCode = problem.Status!.Value;
+
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem,
+            Exception = exception
+        });
+    }
+}
+```
+
+```csharp
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<TrussExceptionHandler>();
+
+app.UseExceptionHandler();
+```
+
+Every other exception falls through to the default handling.

@@ -1,28 +1,25 @@
 # Quickstart
 
-The fastest start is the [truss CLI](cli.md): one command scaffolds a complete Clean Architecture solution, clean by default; add `--sample` for a working example bounded context.
-
-```
-dotnet tool install -g Truss.Cli
-truss new MyShop --database postgres --docker
-cd MyShop
-truss dev
-```
-
-`truss dev` starts the docker dependencies, prints the URLs that matter and runs the API with hot reload; the scaffold serves an interactive API reference at `/scalar` in development. The rest of this page describes the manual configuration, which is also what the scaffolded code contains. All packages are on [nuget.org](https://www.nuget.org/packages?q=Truss.).
+All packages are on [nuget.org](https://www.nuget.org/packages?q=Truss.).
 
 ---
 
 ## Package Selection by Layer
 
-A typical Clean Architecture setup:
+A typical Clean Architecture solution has four projects:
 
-| Layer | References |
+| Project | References |
 |---|---|
 | Domain | `Truss.Domain` |
 | Application | `Truss.Application` |
-| Infrastructure | `Truss.EntityFrameworkCore` |
-| API / Composition root | `Truss.Application`, `Truss.AspNetCore` and infrastructure modules |
+| Infrastructure | `Truss.EntityFrameworkCore` and your EF Core provider |
+| Host | Application and Infrastructure |
+
+```
+dotnet add src/MyShop.Domain package Truss.Domain
+dotnet add src/MyShop.Application package Truss.Application
+dotnet add src/MyShop.Infrastructure package Truss.EntityFrameworkCore
+```
 
 ---
 
@@ -42,6 +39,8 @@ builder.Services.AddTruss(options =>
 });
 
 builder.Services.AddTrussEntityFramework<AppDbContext>();
+
+builder.Services.AddScoped<IUserRepository, UserRepository>();
 ```
 
 `AddTruss` requires at least one assembly. It scans the registered assemblies for command, query and domain event handlers, and for FluentValidation validators. There is no fallback to all loaded assemblies. Discovery is always explicit.
@@ -75,25 +74,22 @@ public class CreateUserHandler(IUserRepository users) : ICommandHandler<CreateUs
 }
 ```
 
-The handler depends on a repository interface declared in the application layer, never on the `DbContext`: in the layout `truss new` creates, the application project does not reference infrastructure. The EF implementation of `IUserRepository` lives in the infrastructure project and is registered in the composition root.
+The handler depends on a repository interface declared in the application layer, never on the `DbContext`. The EF implementation of `IUserRepository` lives in the infrastructure project and is registered in the composition root.
 
 Note what the handler does not do: it does not validate the command, does not call `SaveChangesAsync` and does not dispatch events. The pipeline does all of that.
 
 ---
 
-## Exposing the Command as an Endpoint
+## Sending It
 
-With `Truss.AspNetCore`, one line turns the command into a route. The request body binds to the command and validation errors come back as ProblemDetails:
-
-```csharp
-app.MapCommand<CreateUser, Guid>("/users");
-```
-
-Prefer manual control? Inject `IDispatcher` anywhere and send the command yourself:
+Inject `IDispatcher` wherever requests arrive and send the command:
 
 ```csharp
-app.MapPost("/users", (CreateUser command, IDispatcher dispatcher, CancellationToken ct)
-    => dispatcher.Send(command, ct));
+app.MapPost("/users", async (CreateUser command, IDispatcher dispatcher, CancellationToken ct) =>
+{
+    var id = await dispatcher.Send(command, ct);
+    return Results.Created($"/users/{id}", id);
+});
 ```
 
 The execution flow for this request:
@@ -104,13 +100,13 @@ The execution flow for this request:
 4. All changes are persisted in a single atomic save.
 5. The result is returned.
 
+Turning the two exception types into HTTP responses takes one exception handler; see [Error Responses](pipeline.md#error-responses).
+
 ---
 
 ## Next Steps
 
 - [Building Blocks](domain.md) covers modeling your domain.
 - [Commands & Queries](commands-and-queries.md) covers the messaging model.
-- [ASP.NET Core](aspnetcore.md) covers endpoint mapping and error responses.
+- [Pipeline Behaviors](pipeline.md) covers validation, ordering and custom behaviors.
 - [Unit of Work](unit-of-work.md) covers the transactional boundary in depth.
-- [Authentication](auth.md) covers the scaffolded account model and its flows.
-- [Sending Email](email.md) covers the email module, address validation and the development inbox.

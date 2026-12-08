@@ -17,11 +17,14 @@ namespace Microsoft.Extensions.DependencyInjection
         /// Registers the dispatcher, the validation pipeline and every handler and validator
         /// found in the configured assemblies.
         /// Assemblies must be registered explicitly; there is no implicit discovery.
+        /// Calling it more than once is safe: nothing is registered twice.
         /// </summary>
         /// <param name="services">The service collection.</param>
         /// <param name="configure">The configuration action used to expose handler assemblies.</param>
         /// <returns>The updated <see cref="IServiceCollection"/>.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when no assembly is registered.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when no assembly is registered or when a request has more than one handler.
+        /// </exception>
         public static IServiceCollection AddTruss(this IServiceCollection services, Action<TrussOptions> configure)
         {
             ArgumentNullException.ThrowIfNull(configure);
@@ -36,49 +39,64 @@ namespace Microsoft.Extensions.DependencyInjection
                 );
             }
 
-            // Handlers that reason about time take TimeProvider, so the pipeline
-            // provides the system one unless the host registered a fake first.
-            services.TryAddSingleton(TimeProvider.System);
-
-            services.AddScoped<IDispatcher, Dispatcher>();
-            services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
-            services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
+            services.TryAddScoped<IDispatcher, Dispatcher>();
+            services.TryAddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+            services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>)));
 
             foreach (var assembly in options.Assemblies.Distinct())
             {
-                if (TrussGeneratedRegistry.TryGetRegistration(assembly, out var registration))
+                foreach (var type in assembly.GetTypes().Where(IsImplementation))
                 {
-                    registration(services);
-                    continue;
+                    RegisterRequestHandlers(services, type);
+                    RegisterMany(services, type, typeof(IDomainEventHandler<>));
+                    RegisterMany(services, type, typeof(IValidator<>));
                 }
-
-                RegisterImplementations(services, assembly, typeof(IRequestHandler<,>));
-                RegisterImplementations(services, assembly, typeof(IDomainEventHandler<>));
-                RegisterImplementations(services, assembly, typeof(IValidator<>));
             }
 
             return services;
         }
 
-        /// <summary>
-        /// Registers all concrete implementations of a generic interface found in the given assembly.
-        /// Used as the fallback when no compile-time registration exists for the assembly.
-        /// </summary>
-        private static void RegisterImplementations(IServiceCollection services, Assembly assembly, Type genericInterface)
+        private static bool IsImplementation(Type type)
         {
-            var types = assembly.GetTypes()
-                .Where(type => type.IsClass && !type.IsAbstract);
+            return type.IsClass && !type.IsAbstract && !type.IsGenericTypeDefinition;
+        }
 
-            foreach (var type in types)
+        /// <summary>
+        /// Registers the request handlers implemented by a type, refusing a second handler
+        /// for a request that already has one: the dispatcher would silently pick the last.
+        /// </summary>
+        private static void RegisterRequestHandlers(IServiceCollection services, Type type)
+        {
+            foreach (var @interface in ClosedInterfaces(type, typeof(IRequestHandler<,>)))
             {
-                var interfaces = type.GetInterfaces()
-                    .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == genericInterface);
+                var existing = services.FirstOrDefault(descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == @interface);
 
-                foreach (var @interface in interfaces)
+                if (existing is null)
                 {
                     services.AddTransient(@interface, type);
+                    continue;
+                }
+
+                if (existing.ImplementationType != type)
+                {
+                    throw new InvalidOperationException(
+                        $"Request type {@interface.GenericTypeArguments[0].Name} has more than one handler: " +
+                        $"{existing.ImplementationType?.Name ?? "a factory registration"} and {type.Name}."
+                    );
                 }
             }
+        }
+
+        private static void RegisterMany(IServiceCollection services, Type type, Type genericInterface)
+        {
+            foreach (var @interface in ClosedInterfaces(type, genericInterface))
+                services.TryAddEnumerable(ServiceDescriptor.Transient(@interface, type));
+        }
+
+        private static IEnumerable<Type> ClosedInterfaces(Type type, Type genericInterface)
+        {
+            return type.GetInterfaces()
+                .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == genericInterface);
         }
     }
 }

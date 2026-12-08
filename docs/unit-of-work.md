@@ -64,7 +64,7 @@ var food = await context.Foods.SingleOrDefaultAsync(f => f.Barcode == domainEven
 var food = await context.Foods.FindAsync(domainEvent.Id);
 ```
 
-Reading *other* aggregates by query is fine, which is exactly why the trap hides: examples that check stock or counts against a different aggregate work, and the one time the handler reaches for its own aggregate, the outbox stays quiet and nothing explains why. Reach for the raising aggregate by key, or carry what the handler needs on the event itself.
+Reading *other* aggregates by query is fine, which is exactly why the trap hides: examples that check stock or counts against a different aggregate work, and the one time the handler reaches for its own aggregate, nothing happens and nothing explains why. Reach for the raising aggregate by key, or carry what the handler needs on the event itself.
 
 ---
 
@@ -77,7 +77,7 @@ Reading *other* aggregates by query is fine, which is exactly why the trap hides
 | Domain event handler throws | No commit, the whole command fails atomically |
 | `SaveChangesAsync` throws | Events were dispatched in-memory, but nothing was persisted; exception propagates |
 
-Because domain event handlers run inside the transactional boundary, a failing handler fails the command, by design. Side effects that must not roll back with the command (e-mails, broker messages) belong to [integration events](messaging.md), published through the outbox so they are stored atomically with the command and delivered after the commit.
+Because domain event handlers run inside the transactional boundary, a failing handler fails the command, by design. Side effects that must not roll back with the command (e-mails, broker messages) do not belong in domain event handlers: record them in the same save (an outbox table) and deliver them after the commit.
 
 ---
 
@@ -92,6 +92,7 @@ services.AddTrussEntityFramework<AppDbContext>();
 
 - `IUnitOfWork` backed by `EfUnitOfWork<TDbContext>`
 - The `UnitOfWorkBehavior` pipeline registration
+- `DbContext` resolving to `TDbContext`, so repositories can depend on the base type
 
 The unit of work is bound to a specific context type. In a modular monolith, each bounded context can own its `DbContext` without collisions.
 

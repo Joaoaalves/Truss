@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Truss.Application</PackageId>
-    <Description>Application kernel for Truss: request and handler abstractions, dispatcher, validation and unit of work behaviors, and the auth, tenancy and authorization contracts the application layer programs against.</Description>
+    <Description>CQRS application layer for Truss: commands, queries, handlers, an in-process dispatcher with pipeline behaviors, request validation and the unit of work contract.</Description>
     <PackageTags>CQRS;DDD;CleanArchitecture;Mediator;Pipeline</PackageTags>
   </PropertyGroup>
 
