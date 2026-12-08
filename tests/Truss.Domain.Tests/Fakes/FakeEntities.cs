@@ -23,11 +23,4 @@ namespace Truss.Domain.Tests.Fakes
         {
         }
     }
-
-    public class FakeAggregate : AggregateRoot<Guid>
-    {
-        public FakeAggregate(Guid id) : base(id)
-        {
-        }
-    }
 }

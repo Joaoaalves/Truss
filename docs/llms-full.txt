@@ -323,7 +323,7 @@ Two value objects are equal when their components are equal, in the same order.
 
 ### Invariants live in the value object
 
-A primitive has nowhere to keep a rule, which is how validation drifts into handlers and the domain goes anemic. The strongest pattern Truss encourages is the self-validating value object: a private constructor, a `Create` factory that normalizes and checks rules, and therefore a type whose instances are valid by construction. `ValueObject` carries the same `CheckRule` as aggregates, so a broken invariant surfaces as the same 422 with a stable code:
+A primitive has nowhere to keep a rule, which is how validation drifts into handlers and the domain goes anemic. The strongest pattern Truss encourages is the self-validating value object: a private constructor, a `Create` factory that normalizes and checks rules, and therefore a type whose instances are valid by construction. `ValueObject` carries the same `CheckRule` as aggregates, so a broken invariant surfaces as the same `BusinessRuleValidationException` with a stable code (a 422 once the host [maps it](pipeline.md#error-responses)):
 
 ```csharp
 public sealed class FoodName : ValueObject
@@ -424,7 +424,7 @@ CheckRule(new OrderMustHaveItemsRule(_items));
 
 When a rule is broken, a `BusinessRuleValidationException` is thrown carrying the rule instance and its message.
 
-Every rule also has a `Code`, the stable machine-readable identifier API clients receive in 422 responses. It defaults to the type name; override it when clients depend on the value and the type might be renamed:
+Every rule also has a `Code`, the stable machine-readable identifier the [error mapping](pipeline.md#error-responses) hands to API clients in 422 responses. It defaults to the type name; override it when clients depend on the value and the type might be renamed:
 
 ```csharp
 public string Code => "orders.no-items";
@@ -442,7 +442,7 @@ var existing = await users.GetByEmail(command.Email, cancellationToken);
 BusinessRule.Check(new EmailMustBeUnique(existing is not null));
 ```
 
-Same exception, same 422, same stable code as a rule broken inside the domain.
+Same exception, same stable code as a rule broken inside the domain.
 
 ---
 
